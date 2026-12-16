@@ -31,7 +31,7 @@ func ExplainSSHFailure(messages []string, username, host, portLabel string) stri
 		return fmt.Sprintf("The host key of %s changed or could not be checked. If the server was rebuilt, "+
 			"remove its old entry with: ssh-keygen -R %s", host, host)
 	case has("bind [") && has(": Permission denied"):
-		return "Local ports below 1024 need root. Turn on \"Port 443\" for this tunnel, or use a port above 1023."
+		return "Local ports below 1024 need root. Turn on \"Use HTTPS\" for this tunnel, or use a port above 1023."
 	case has("Permission denied (", "Too many authentication failures"):
 		return fmt.Sprintf("%s refused the login for user %q. Check the username and that this key "+
 			"is registered for that user and loaded in your SSH agent.", host, username)

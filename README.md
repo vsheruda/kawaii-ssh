@@ -15,7 +15,7 @@ That needs local port 443, and on macOS only root may listen on it.
 
 KawaiiSSH avoids running ssh as root:
 
-- Turn on **Port 443** for the tunnel, enter the **hostname** the browser uses, and save.
+- Turn on **Use HTTPS** for the tunnel, enter the **hostname** the browser uses, and save.
 - The tunnel gets its own local address, such as `127.0.0.2`, so several port 443
   tunnels (for example DEV and PROD) can run at the same time.
 - ssh runs as you on `127.0.0.1:44302` (44300 plus the last number of the address).

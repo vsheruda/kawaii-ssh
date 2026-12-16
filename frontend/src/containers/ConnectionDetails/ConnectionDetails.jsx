@@ -14,6 +14,8 @@ import { connect, disconnect } from '../../operations.js';
 import DeleteButton from '../../components/DeleteButton/DeleteButton.jsx';
 import Dialog from '../../components/Dialog/Dialog.jsx';
 import SetupDialog from '../../components/SetupDialog/SetupDialog.jsx';
+import Toggle from 'react-toggle';
+import 'react-toggle/style.css';
 
 function ConnectionDetails() {
     const location = useLocation();
@@ -164,6 +166,17 @@ function ConnectionDetails() {
         );
     };
 
+    const httpsHint = () => {
+        if (!use443) {
+            return 'Open the tunnel in the browser on its real hostname, on port 443.';
+        }
+        const url = `https://${hostname.trim() || 'hostname'}`;
+        if (!tunnel.local_address) {
+            return `Opens as ${url}. Save to assign a local address.`;
+        }
+        return `Opens as ${url} via ${tunnel.local_address}:443. The first connect shows a sudo command to run once.`;
+    };
+
     useEffect(() => {
         terminalContainerRef.current.scrollTop =
             terminalContainerRef.current.scrollHeight;
@@ -233,35 +246,36 @@ function ConnectionDetails() {
                         />
                     </div>
                     <div className={'input-row'}>
-                        <label htmlFor={'use-443'}>Port 443</label>
-                        <input
-                            id={'use-443'}
-                            type="checkbox"
-                            checked={use443}
-                            disabled={isActive || isLoading}
-                            onChange={({ target: { checked } }) =>
-                                setUse443(checked)
-                            }
-                        />
-                        <input
-                            id={'hostname'}
-                            disabled={isActive || isLoading || !use443}
-                            onChange={({ target: { value } }) =>
-                                setHostname(value)
-                            }
-                            autoComplete="off"
-                            name="hostname"
-                            type="text"
-                            placeholder={
-                                'Hostname in the browser, e.g. app.example.com'
-                            }
-                            value={hostname}
-                        />
-                        {use443 && tunnel.local_address && (
-                            <span className={'local-address'}>
-                                on {tunnel.local_address}
-                            </span>
-                        )}
+                        <label htmlFor={'use-https'}>Use HTTPS</label>
+                        <div className={'https-settings'}>
+                            <div className={'https-controls'}>
+                                <Toggle
+                                    id={'use-https'}
+                                    icons={false}
+                                    checked={use443}
+                                    disabled={isActive || isLoading}
+                                    onChange={({ target: { checked } }) =>
+                                        setUse443(checked)
+                                    }
+                                />
+                                {use443 && (
+                                    <input
+                                        id={'hostname'}
+                                        disabled={isActive || isLoading}
+                                        onChange={({ target: { value } }) =>
+                                            setHostname(value)
+                                        }
+                                        autoComplete="off"
+                                        name="hostname"
+                                        type="text"
+                                        aria-label="Hostname"
+                                        placeholder={'app.example.com'}
+                                        value={hostname}
+                                    />
+                                )}
+                            </div>
+                            <p className={'field-hint'}>{httpsHint()}</p>
+                        </div>
                     </div>
                     <div className={'control-panel'}>
                         <button
