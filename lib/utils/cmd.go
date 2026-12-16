@@ -35,8 +35,20 @@ type PipeResult struct {
 }
 
 type SSHPipeResult struct {
-	PipeResult *PipeResult
-	LocalPort  string
+	PipeResult  *PipeResult
+	LocalPort   string
+	Username    string
+	Host        string
+	Destination string
+	// PortLabel names the port in messages; empty means "Local port <LocalPort>".
+	PortLabel string
+}
+
+func (sshPipe *SSHPipeResult) Label() string {
+	if sshPipe.PortLabel != "" {
+		return sshPipe.PortLabel
+	}
+	return "Local port " + sshPipe.LocalPort
 }
 
 func (p *PipeResult) AppendMessage(line string) {
@@ -224,28 +236,44 @@ func Ssh(
 	remotePort string,
 	keyPath string,
 ) *SSHPipeResult {
-	cmdStr := fmt.Sprintf(
-		"%s %s@%s -L %s:%s:%s -i %s -v -o IdentitiesOnly=yes -o StrictHostKeyChecking=no "+
-			"-o ExitOnForwardFailure=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "+
-			"-o ControlMaster=no -o ControlPath=none -o ForkAfterAuthentication=no \"echo $KAWAII_SSH_READY; sleep %d\"",
-		SSHExecutable,
-		username,
-		host,
-		localPort,
-		remoteDestination,
-		remotePort,
-		keyPath,
-		ConnectionTimeout,
-	)
-
-	runtime.LogInfof(ctx, "Initialized SSH command cmd=%s", cmdStr)
-
-	// The shell replaces itself so Stop targets SSH directly.
-	cmd := exec.Command("/bin/sh", "-c", "exec "+cmdStr)
+	cmd := sshCommand(username, host, localPort, remoteDestination, remotePort, keyPath)
+	runtime.LogInfof(ctx, "Initialized SSH command args=%q", cmd.Args[3:])
 
 	pipeResult := Pipe(*cmd)
 
-	return &SSHPipeResult{PipeResult: pipeResult, LocalPort: localPort}
+	return &SSHPipeResult{
+		PipeResult:  pipeResult,
+		LocalPort:   localPort,
+		Username:    username,
+		Host:        host,
+		Destination: remoteDestination,
+	}
+}
+
+// sshCommand builds the tunnel command. The values must be validated with TunnelSpec first.
+func sshCommand(username, host, localPort, remoteDestination, remotePort, keyPath string) *exec.Cmd {
+	sshArgs := []string{
+		SSHExecutable,
+		"-L", localPort + ":" + remoteDestination + ":" + remotePort,
+		"-i", keyPath,
+		"-v",
+		"-o", "IdentitiesOnly=yes",
+		"-o", "StrictHostKeyChecking=accept-new",
+		"-o", "BatchMode=yes",
+		"-o", "ExitOnForwardFailure=yes",
+		"-o", "ConnectTimeout=10",
+		"-o", "ServerAliveInterval=15",
+		"-o", "ServerAliveCountMax=3",
+		"-o", "ControlMaster=no",
+		"-o", "ControlPath=none",
+		"-o", "ForkAfterAuthentication=no",
+		"--", username + "@" + host,
+	}
+	// The script is fixed: every user value arrives as a separate argument in "$@", so the
+	// shell never parses it. The shell only expands the ready token, then replaces itself
+	// so Stop targets SSH directly.
+	script := fmt.Sprintf(`exec "$@" "echo $KAWAII_SSH_READY; sleep %d"`, ConnectionTimeout)
+	return exec.Command("/bin/sh", append([]string{"-c", script, "kawaii-ssh"}, sshArgs...)...)
 }
 
 func (sshPipe *SSHPipeResult) IsConnected() bool {

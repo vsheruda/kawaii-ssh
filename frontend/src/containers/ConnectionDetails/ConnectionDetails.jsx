@@ -8,10 +8,14 @@ import {
     handleConnectionStateChange,
     handleTunnelStateChange,
     isSameTunnel,
+    nextLocalAddress,
 } from '../../utils.js';
 import { connect, disconnect } from '../../operations.js';
 import DeleteButton from '../../components/DeleteButton/DeleteButton.jsx';
 import Dialog from '../../components/Dialog/Dialog.jsx';
+import SetupDialog from '../../components/SetupDialog/SetupDialog.jsx';
+import Toggle from 'react-toggle';
+import 'react-toggle/style.css';
 
 function ConnectionDetails() {
     const location = useLocation();
@@ -36,8 +40,12 @@ function ConnectionDetails() {
     const [remoteDestination, setRemoteDestination] = useState(
         tunnel.remote_destination
     );
+    const [use443, setUse443] = useState(!!tunnel.use_443);
+    const [hostname, setHostname] = useState(tunnel.hostname || '');
     const [isLoading, setIsLoading] = useState(false);
     const [errorMessage, setErrorMessage] = useState(null);
+    const [errorTitle, setErrorTitle] = useState('Connection cleanup failed');
+    const [setup, setSetup] = useState(null);
     const isActive = isConnectionActive(tunnel.connection);
     const terminalContainerRef = useRef(null);
 
@@ -46,10 +54,12 @@ function ConnectionDetails() {
             location.state.tunnel.ssh_configuration_name !== host ||
             location.state.tunnel.local_port !== localPort ||
             location.state.tunnel.remote_port !== remotePort ||
-            location.state.tunnel.remote_destination !== remoteDestination;
+            location.state.tunnel.remote_destination !== remoteDestination ||
+            !!location.state.tunnel.use_443 !== use443 ||
+            (location.state.tunnel.hostname || '') !== hostname;
 
         setHasChanged(hasDifferentValue);
-    }, [host, localPort, remotePort, remoteDestination]);
+    }, [host, localPort, remotePort, remoteDestination, use443, hostname]);
 
     const onSaveClick = () => {
         if (isActive || isLoading) return;
@@ -57,10 +67,15 @@ function ConnectionDetails() {
             isNew: location.state.isNew,
             newState: {
                 id: tunnel.id,
-                local_port: localPort,
+                local_port: use443 ? '443' : localPort,
                 remote_destination: remoteDestination,
                 remote_port: remotePort,
                 ssh_configuration_name: host,
+                use_443: use443,
+                hostname: use443 ? hostname.trim() : '',
+                local_address: use443
+                    ? nextLocalAddress(profile.tunnels, tunnel)
+                    : tunnel.local_address || '',
             },
         });
 
@@ -87,6 +102,7 @@ function ConnectionDetails() {
             }));
             navigate('/connection-list');
         } catch {
+            setErrorTitle('Connection cleanup failed');
             setErrorMessage(
                 'The connection could not be stopped. Try again before deleting it.'
             );
@@ -99,7 +115,16 @@ function ConnectionDetails() {
         setIsLoading(true);
 
         connect(tunnel)
-            .then((connectionState) => onConnectionStateChange(connectionState))
+            .then((connectionState) => {
+                onConnectionStateChange(connectionState);
+                if (connectionState.setupCommand) {
+                    setSetup(connectionState);
+                }
+            })
+            .catch((message) => {
+                setErrorTitle('Could not connect');
+                setErrorMessage(message);
+            })
             .finally(() => setIsLoading(false));
     };
 
@@ -108,11 +133,12 @@ function ConnectionDetails() {
 
         disconnect(tunnel)
             .then((connectionState) => onConnectionStateChange(connectionState))
-            .catch(() =>
+            .catch(() => {
+                setErrorTitle('Connection cleanup failed');
                 setErrorMessage(
                     'The connection could not be stopped. Please try again.'
-                )
-            )
+                );
+            })
             .finally(() => setIsLoading(false));
     };
 
@@ -138,6 +164,17 @@ function ConnectionDetails() {
                 Connect
             </button>
         );
+    };
+
+    const httpsHint = () => {
+        if (!use443) {
+            return 'Open the tunnel in the browser on its real hostname, on port 443.';
+        }
+        const url = `https://${hostname.trim() || 'hostname'}`;
+        if (!tunnel.local_address) {
+            return `Opens as ${url}. Save to assign a local address.`;
+        }
+        return `Opens as ${url} via ${tunnel.local_address}:443. The first connect shows a sudo command to run once.`;
     };
 
     useEffect(() => {
@@ -171,7 +208,7 @@ function ConnectionDetails() {
                         <label htmlFor={'local-port'}>Tunnel</label>
                         <input
                             id={'local-port'}
-                            disabled={isActive || isLoading}
+                            disabled={isActive || isLoading || use443}
                             onChange={({ target: { value } }) =>
                                 setLocalPort(value)
                             }
@@ -179,7 +216,7 @@ function ConnectionDetails() {
                             name="local-port"
                             type="text"
                             placeholder={'Local Port'}
-                            value={localPort}
+                            value={use443 ? '443' : localPort}
                             max={5}
                         />
                         <input
@@ -207,6 +244,38 @@ function ConnectionDetails() {
                             value={remotePort}
                             max={5}
                         />
+                    </div>
+                    <div className={'input-row'}>
+                        <label htmlFor={'use-https'}>Use HTTPS</label>
+                        <div className={'https-settings'}>
+                            <div className={'https-controls'}>
+                                <Toggle
+                                    id={'use-https'}
+                                    icons={false}
+                                    checked={use443}
+                                    disabled={isActive || isLoading}
+                                    onChange={({ target: { checked } }) =>
+                                        setUse443(checked)
+                                    }
+                                />
+                                {use443 && (
+                                    <input
+                                        id={'hostname'}
+                                        disabled={isActive || isLoading}
+                                        onChange={({ target: { value } }) =>
+                                            setHostname(value)
+                                        }
+                                        autoComplete="off"
+                                        name="hostname"
+                                        type="text"
+                                        aria-label="Hostname"
+                                        placeholder={'app.example.com'}
+                                        value={hostname}
+                                    />
+                                )}
+                            </div>
+                            <p className={'field-hint'}>{httpsHint()}</p>
+                        </div>
                     </div>
                     <div className={'control-panel'}>
                         <button
@@ -239,9 +308,14 @@ function ConnectionDetails() {
                     scrollRef={terminalContainerRef}
                 />
             </div>
+            <SetupDialog
+                notice={setup?.notice}
+                command={setup?.setupCommand}
+                onClose={() => setSetup(null)}
+            />
             <Dialog
                 open={!!errorMessage}
-                title="Connection cleanup failed"
+                title={errorTitle}
                 message={errorMessage}
                 onClose={() => setErrorMessage(null)}
             />

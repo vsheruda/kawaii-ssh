@@ -5,6 +5,7 @@ import (
 	"context"
 	"os/exec"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -131,5 +132,39 @@ func TestDisconnectRemovesFailedRetry(t *testing.T) {
 	}
 	if response := a.disconnect(hash); response.ResponseCode != 200 {
 		t.Fatalf("repeated cleanup before deletion failed: %+v", response)
+	}
+}
+
+func TestOnlyOneTunnelHoldsAPort(t *testing.T) {
+	a := &App{ctx: context.Background(), sshPipes: make(map[string]*utils.SSHPipeResult)}
+	first := utils.Pipe(*exec.Command("/bin/sh", "-c", "echo \"$KAWAII_SSH_READY\"; exec /bin/sleep 30"))
+	t.Cleanup(func() { first.Stop() })
+	dev := &utils.SSHPipeResult{PipeResult: first, LocalPort: "44302", PortLabel: "Port 443 on 127.0.0.2", Host: "10.0.0.5", Destination: "dev-alb"}
+	if response := a.connect(dev); response.ResponseCode != 200 {
+		t.Fatalf("could not start fixture: %+v", response)
+	}
+	second := utils.Pipe(*exec.Command("/bin/sh", "-c", "echo \"$KAWAII_SSH_READY\"; exec /bin/sleep 31"))
+	t.Cleanup(func() { second.Stop() })
+	prod := &utils.SSHPipeResult{PipeResult: second, LocalPort: "44302", PortLabel: "Port 443 on 127.0.0.2", Host: "10.0.0.6", Destination: "prod-alb"}
+	response := a.connect(prod)
+	if response.ResponseCode != 409 || !strings.Contains(response.ResponseMessage, "Port 443 on 127.0.0.2 is already used by your tunnel to dev-alb") {
+		t.Fatalf("second tunnel on port 443 was not refused: %+v", response)
+	}
+	if second.IsRunning() || len(a.sshPipes) != 1 {
+		t.Fatal("the refused tunnel was started or tracked")
+	}
+}
+
+func TestDevAndProdRunTogether(t *testing.T) {
+	a := &App{ctx: context.Background(), sshPipes: make(map[string]*utils.SSHPipeResult)}
+	for i, port := range []string{"44302", "44303"} {
+		pipe := utils.Pipe(*exec.Command("/bin/sh", "-c", "echo \"$KAWAII_SSH_READY\"; exec /bin/sleep 3"+strconv.Itoa(i)))
+		t.Cleanup(func() { pipe.Stop() })
+		if response := a.connect(&utils.SSHPipeResult{PipeResult: pipe, LocalPort: port}); response.ResponseCode != 200 {
+			t.Fatalf("tunnel on %s was refused: %+v", port, response)
+		}
+	}
+	if len(a.GetConnections()) != 2 {
+		t.Fatal("both tunnels must stay connected")
 	}
 }

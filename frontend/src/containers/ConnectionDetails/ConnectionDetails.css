@@ -86,3 +86,35 @@
 .status-circle.reconnecting {
     background-color: var(--color-accent);
 }
+
+.connection-settings .https-settings {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+}
+
+.connection-settings .https-controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 24px;
+}
+
+.connection-settings div.input-row .https-controls input#hostname {
+    width: 50%;
+    margin-bottom: 0;
+}
+
+.connection-settings .field-hint {
+    margin: 6px 0 0;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--color-text-secondary);
+    opacity: 0.75;
+}
+
+.connection-settings
+    .react-toggle:not(.react-toggle--checked)
+    .react-toggle-track {
+    background-color: var(--color-background-secondary);
+}

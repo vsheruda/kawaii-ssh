@@ -16,6 +16,9 @@ function connect(tunnel) {
         LocalPort: tunnel.local_port,
         RemoteDestination: tunnel.remote_destination,
         RemotePort: tunnel.remote_port,
+        Use443: !!tunnel.use_443,
+        Hostname: tunnel.hostname || '',
+        LocalAddress: tunnel.local_address || '',
     };
 
     return Connect(payload)
@@ -30,12 +33,19 @@ function connect(tunnel) {
                     ? ConnectionStatus.CONNECTED
                     : ConnectionStatus.RECONNECTING,
                 stdout: response.messages,
+                notice: response.notice || '',
+                setupCommand: response.setup_command || '',
             };
         })
         .catch((response) => {
             console.error(response);
 
-            return Promise.reject();
+            // Reject with a message the UI can show.
+            return Promise.reject(
+                response?.responseMessage ||
+                    response?.message ||
+                    'The connection failed.'
+            );
         });
 }
 

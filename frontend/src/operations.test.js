@@ -26,6 +26,62 @@ test('connect keeps a retained attempt reconnecting until it is ready', async ()
     assert.equal(connection.hash, 'ssh-1');
 });
 
+test('connect sends the port 443 settings and returns the setup command', async () => {
+    let sentPayload;
+    globalThis.window = {
+        go: {
+            main: {
+                App: {
+                    Connect: async (payload) => {
+                        sentPayload = payload;
+                        return {
+                            id: 'ssh-2',
+                            is_connected: true,
+                            responseCode: 200,
+                            messages: [],
+                            notice: 'Port 443 is not redirected to this tunnel yet.',
+                            setup_command: 'sudo /bin/sh -s',
+                        };
+                    },
+                },
+            },
+        },
+    };
+    const connection = await connect({
+        ssh_configuration: {},
+        remote_destination: 'alb',
+        use_443: true,
+        hostname: 'app.example.com',
+        local_address: '127.0.0.2',
+    });
+    assert.equal(sentPayload.Use443, true);
+    assert.equal(sentPayload.Hostname, 'app.example.com');
+    assert.equal(sentPayload.LocalAddress, '127.0.0.2');
+    assert.equal(connection.status, ConnectionStatus.CONNECTED);
+    assert.equal(connection.setupCommand, 'sudo /bin/sh -s');
+});
+
+test('connect rejects with the backend message', async () => {
+    globalThis.window = {
+        go: {
+            main: {
+                App: {
+                    Connect: async () => ({
+                        responseCode: 409,
+                        responseMessage:
+                            'Port 443 is already used by your tunnel to dev-alb via 10.0.0.5. Disconnect it first.',
+                        messages: [],
+                    }),
+                },
+            },
+        },
+    };
+    await assert.rejects(
+        connect({ ssh_configuration: {}, remote_destination: 'alb' }),
+        (message) => message.startsWith('Port 443 is already used')
+    );
+});
+
 test('terminate all accepts the void result and allows an empty process snapshot', async () => {
     let requestedPids;
     globalThis.window = {

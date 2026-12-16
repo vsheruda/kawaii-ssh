@@ -2,14 +2,15 @@ package main
 
 import (
 	"KawaiiSSH/lib/models"
+	"KawaiiSSH/lib/port443"
 	"KawaiiSSH/lib/utils"
 	"context"
 	"errors"
 	"fmt"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"os"
-	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -92,16 +93,36 @@ func (a *App) disconnect(hash string) models.ConnectResponse {
 }
 
 func (a *App) Connect(payload models.ConnectPayload) models.ConnectResponse {
-	sshPipe := utils.Ssh(
-		a.ctx,
-		payload.Username,
-		payload.Host,
-		payload.LocalPort,
-		payload.RemoteDestination,
-		payload.RemotePort,
-		payload.KeyPath,
-	)
+	spec := utils.TunnelSpec{
+		Username:          payload.Username,
+		Host:              payload.Host,
+		KeyPath:           payload.KeyPath,
+		LocalPort:         payload.LocalPort,
+		RemoteDestination: payload.RemoteDestination,
+		RemotePort:        payload.RemotePort,
+	}
+	hostname := strings.TrimSpace(payload.Hostname)
+	address := strings.TrimSpace(payload.LocalAddress)
+	var err error
+	if payload.Use443 {
+		// The UI shows 443; ssh listens on the port pf redirects 443 on address to.
+		spec.LocalPort, err = port443.Port(hostname, address)
+	}
+	if err == nil {
+		err = spec.Validate()
+	}
+	if err != nil {
+		return models.ConnectResponse{Messages: []string{}, ResponseMessage: err.Error(), ResponseCode: 400}
+	}
+
+	sshPipe := utils.Ssh(a.ctx, spec.Username, spec.Host, spec.LocalPort, spec.RemoteDestination, spec.RemotePort, spec.KeyPath)
+	if payload.Use443 {
+		sshPipe.PortLabel = "Port 443 on " + address
+	}
 	response := a.connect(sshPipe)
+	if payload.Use443 && response.IsConnected {
+		response.Notice, response.SetupCommand = port443.Check(hostname, address)
+	}
 	runtime.LogInfof(
 		a.ctx,
 		"Returning connection response info=%s response_message=%s",
@@ -118,12 +139,20 @@ func (a *App) connect(sshPipe *utils.SSHPipeResult) models.ConnectResponse {
 	hash := sshPipe.PipeResult.Hash()
 
 	if _, ok := a.sshPipes[hash]; !ok {
+		if holder := a.portHolder(sshPipe.LocalPort); holder != nil {
+			return models.ConnectResponse{
+				ID:              hash,
+				Messages:        []string{},
+				ResponseMessage: fmt.Sprintf("%s is already used by your tunnel to %s via %s. Disconnect it first.", sshPipe.Label(), holder.Destination, holder.Host),
+				ResponseCode:    409,
+			}
+		}
 		a.sshPipes[hash] = sshPipe
 
 		sshPipe.PipeResult.Run()
 		if err := sshPipe.WaitForConnection(a.ctx); err != nil {
 			sshPipe.PipeResult.Stop()
-			sshPipe.PipeResult.Fail(err, err.Error())
+			sshPipe.PipeResult.Fail(err, sshPipe.FailureReason(err))
 			delete(a.sshPipes, hash)
 		}
 	} else {
@@ -137,6 +166,19 @@ func (a *App) connect(sshPipe *utils.SSHPipeResult) models.ConnectResponse {
 		ResponseMessage: sshPipe.PipeResult.ResponseMessage(),
 		ResponseCode:    sshPipe.PipeResult.ResponseCode(),
 	}
+}
+
+// portHolder returns the tracked tunnel that uses port, if any. The caller holds the lock.
+func (a *App) portHolder(port string) *utils.SSHPipeResult {
+	if port == "" {
+		return nil
+	}
+	for _, pipe := range a.sshPipes {
+		if pipe.LocalPort == port {
+			return pipe
+		}
+	}
+	return nil
 }
 
 func (a *App) TestHost(configuration models.SSHConfiguration) models.TestHostResponse {
@@ -179,29 +221,11 @@ func (a *App) GetSystemHealth() models.SystemHealthResponse {
 		return models.SystemHealthResponse{ResponseCode: 500}
 	}
 
-	pattern := `[^\s]+\s+(\d+) .+ ssh ([a-zA-Z0-9._-]+)@(.+) -L (\d+):([^:]+):(\d+) -i (.+) -v -o IdentitiesOnly=yes`
-	re := regexp.MustCompile(pattern)
-
 	openTunnels := make([]models.OpenTunnel, 0)
-
 	for _, it := range lines {
-		matches := re.FindStringSubmatch(it)
-
-		if matches == nil {
-			continue
+		if tunnel, ok := utils.ParseOpenTunnel(it); ok {
+			openTunnels = append(openTunnels, tunnel)
 		}
-
-		openTunnels = append(
-			openTunnels,
-			models.OpenTunnel{
-				PID:               matches[1],
-				Username:          matches[2],
-				Host:              matches[3],
-				LocalPort:         matches[4],
-				RemoteDestination: matches[5],
-				RemotePort:        matches[6],
-			},
-		)
 	}
 
 	return models.SystemHealthResponse{
