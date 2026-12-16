@@ -18,7 +18,7 @@ var assets embed.FS
 //go:embed build/appicon.png
 var icon []byte
 
-var Version = "0.9.0"
+var Version = "0.10.0"
 
 func main() {
 	// Create an instance of the app structure
