@@ -2,7 +2,15 @@ import React, { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import './Dialog.css';
 
-function Dialog({ open, title, message, onClose, children }) {
+function Dialog({
+    open,
+    title,
+    message,
+    details,
+    className,
+    onClose,
+    children,
+}) {
     const dialogRef = useRef(null);
     const titleId = useId();
     const descriptionId = useId();
@@ -19,13 +27,14 @@ function Dialog({ open, title, message, onClose, children }) {
     return createPortal(
         <dialog
             ref={dialogRef}
-            className="dialog"
+            className={className ? `dialog ${className}` : 'dialog'}
             aria-labelledby={titleId}
             aria-describedby={descriptionId}
             onCancel={onClose}
         >
             <h2 id={titleId}>{title}</h2>
             <p id={descriptionId}>{message}</p>
+            {details && <pre className="dialog-details">{details}</pre>}
             <div className="dialog-actions">
                 {children || (
                     <button type="button" onClick={onClose}>

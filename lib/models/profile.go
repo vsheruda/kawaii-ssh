@@ -23,6 +23,9 @@ type Tunnel struct {
 	LocalPort            string `json:"local_port"`
 	RemotePort           string `json:"remote_port"`
 	RemoteDestination    string `json:"remote_destination"`
+	Use443               bool   `json:"use_443,omitempty"`
+	Hostname             string `json:"hostname,omitempty"`
+	LocalAddress         string `json:"local_address,omitempty"`
 }
 
 type ViewSettings struct {

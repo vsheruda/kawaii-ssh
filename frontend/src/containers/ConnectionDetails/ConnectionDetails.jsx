@@ -8,10 +8,12 @@ import {
     handleConnectionStateChange,
     handleTunnelStateChange,
     isSameTunnel,
+    nextLocalAddress,
 } from '../../utils.js';
 import { connect, disconnect } from '../../operations.js';
 import DeleteButton from '../../components/DeleteButton/DeleteButton.jsx';
 import Dialog from '../../components/Dialog/Dialog.jsx';
+import SetupDialog from '../../components/SetupDialog/SetupDialog.jsx';
 
 function ConnectionDetails() {
     const location = useLocation();
@@ -36,8 +38,12 @@ function ConnectionDetails() {
     const [remoteDestination, setRemoteDestination] = useState(
         tunnel.remote_destination
     );
+    const [use443, setUse443] = useState(!!tunnel.use_443);
+    const [hostname, setHostname] = useState(tunnel.hostname || '');
     const [isLoading, setIsLoading] = useState(false);
     const [errorMessage, setErrorMessage] = useState(null);
+    const [errorTitle, setErrorTitle] = useState('Connection cleanup failed');
+    const [setup, setSetup] = useState(null);
     const isActive = isConnectionActive(tunnel.connection);
     const terminalContainerRef = useRef(null);
 
@@ -46,10 +52,12 @@ function ConnectionDetails() {
             location.state.tunnel.ssh_configuration_name !== host ||
             location.state.tunnel.local_port !== localPort ||
             location.state.tunnel.remote_port !== remotePort ||
-            location.state.tunnel.remote_destination !== remoteDestination;
+            location.state.tunnel.remote_destination !== remoteDestination ||
+            !!location.state.tunnel.use_443 !== use443 ||
+            (location.state.tunnel.hostname || '') !== hostname;
 
         setHasChanged(hasDifferentValue);
-    }, [host, localPort, remotePort, remoteDestination]);
+    }, [host, localPort, remotePort, remoteDestination, use443, hostname]);
 
     const onSaveClick = () => {
         if (isActive || isLoading) return;
@@ -57,10 +65,15 @@ function ConnectionDetails() {
             isNew: location.state.isNew,
             newState: {
                 id: tunnel.id,
-                local_port: localPort,
+                local_port: use443 ? '443' : localPort,
                 remote_destination: remoteDestination,
                 remote_port: remotePort,
                 ssh_configuration_name: host,
+                use_443: use443,
+                hostname: use443 ? hostname.trim() : '',
+                local_address: use443
+                    ? nextLocalAddress(profile.tunnels, tunnel)
+                    : tunnel.local_address || '',
             },
         });
 
@@ -87,6 +100,7 @@ function ConnectionDetails() {
             }));
             navigate('/connection-list');
         } catch {
+            setErrorTitle('Connection cleanup failed');
             setErrorMessage(
                 'The connection could not be stopped. Try again before deleting it.'
             );
@@ -99,7 +113,16 @@ function ConnectionDetails() {
         setIsLoading(true);
 
         connect(tunnel)
-            .then((connectionState) => onConnectionStateChange(connectionState))
+            .then((connectionState) => {
+                onConnectionStateChange(connectionState);
+                if (connectionState.setupCommand) {
+                    setSetup(connectionState);
+                }
+            })
+            .catch((message) => {
+                setErrorTitle('Could not connect');
+                setErrorMessage(message);
+            })
             .finally(() => setIsLoading(false));
     };
 
@@ -108,11 +131,12 @@ function ConnectionDetails() {
 
         disconnect(tunnel)
             .then((connectionState) => onConnectionStateChange(connectionState))
-            .catch(() =>
+            .catch(() => {
+                setErrorTitle('Connection cleanup failed');
                 setErrorMessage(
                     'The connection could not be stopped. Please try again.'
-                )
-            )
+                );
+            })
             .finally(() => setIsLoading(false));
     };
 
@@ -171,7 +195,7 @@ function ConnectionDetails() {
                         <label htmlFor={'local-port'}>Tunnel</label>
                         <input
                             id={'local-port'}
-                            disabled={isActive || isLoading}
+                            disabled={isActive || isLoading || use443}
                             onChange={({ target: { value } }) =>
                                 setLocalPort(value)
                             }
@@ -179,7 +203,7 @@ function ConnectionDetails() {
                             name="local-port"
                             type="text"
                             placeholder={'Local Port'}
-                            value={localPort}
+                            value={use443 ? '443' : localPort}
                             max={5}
                         />
                         <input
@@ -207,6 +231,37 @@ function ConnectionDetails() {
                             value={remotePort}
                             max={5}
                         />
+                    </div>
+                    <div className={'input-row'}>
+                        <label htmlFor={'use-443'}>Port 443</label>
+                        <input
+                            id={'use-443'}
+                            type="checkbox"
+                            checked={use443}
+                            disabled={isActive || isLoading}
+                            onChange={({ target: { checked } }) =>
+                                setUse443(checked)
+                            }
+                        />
+                        <input
+                            id={'hostname'}
+                            disabled={isActive || isLoading || !use443}
+                            onChange={({ target: { value } }) =>
+                                setHostname(value)
+                            }
+                            autoComplete="off"
+                            name="hostname"
+                            type="text"
+                            placeholder={
+                                'Hostname in the browser, e.g. app.example.com'
+                            }
+                            value={hostname}
+                        />
+                        {use443 && tunnel.local_address && (
+                            <span className={'local-address'}>
+                                on {tunnel.local_address}
+                            </span>
+                        )}
                     </div>
                     <div className={'control-panel'}>
                         <button
@@ -239,9 +294,14 @@ function ConnectionDetails() {
                     scrollRef={terminalContainerRef}
                 />
             </div>
+            <SetupDialog
+                notice={setup?.notice}
+                command={setup?.setupCommand}
+                onClose={() => setSetup(null)}
+            />
             <Dialog
                 open={!!errorMessage}
-                title="Connection cleanup failed"
+                title={errorTitle}
                 message={errorMessage}
                 onClose={() => setErrorMessage(null)}
             />

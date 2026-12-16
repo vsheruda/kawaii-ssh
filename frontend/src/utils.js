@@ -57,6 +57,25 @@ const handleConnectionStateChange = (tunnel, setConnections) => (newState) => {
     setConnections((prevState) => ({ ...prevState, [tunnel.id]: newState }));
 };
 
+// Each port 443 tunnel gets its own loopback address so several can run at once.
+// Keeps the tunnel's current address; otherwise picks the lowest free one from 127.0.0.2.
+const nextLocalAddress = (tunnels, tunnel) => {
+    if (tunnel.local_address) {
+        return tunnel.local_address;
+    }
+    const used = new Set(
+        tunnels
+            .filter((it) => !isSameTunnel(tunnel)(it))
+            .map((it) => it.local_address)
+    );
+    for (let n = 2; n <= 254; n++) {
+        if (!used.has(`127.0.0.${n}`)) {
+            return `127.0.0.${n}`;
+        }
+    }
+    return '';
+};
+
 const handleTunnelStateChange =
     (profile, setProfile) =>
     (tunnel, { newState = null, isNew = false }) => {
@@ -71,6 +90,9 @@ const handleTunnelStateChange =
             currentState.remote_port = newState.remote_port;
             currentState.ssh_configuration_name =
                 newState.ssh_configuration_name;
+            currentState.use_443 = !!newState.use_443;
+            currentState.hostname = newState.hostname || '';
+            currentState.local_address = newState.local_address || '';
         }
 
         if (isNew) {
@@ -154,5 +176,6 @@ export {
     handleApplicationConfigurationStateChange,
     isSameTunnel,
     isSameSSHConfig,
+    nextLocalAddress,
     getValueOrSubstr,
 };

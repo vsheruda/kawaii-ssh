@@ -53,3 +53,19 @@
     background-color: var(--color-accent);
     color: var(--color-background);
 }
+
+.dialog.dialog-wide {
+    width: min(640px, calc(100vw - 32px));
+}
+
+.dialog-details {
+    margin: 12px 0 0;
+    padding: 8px;
+    max-height: 40vh;
+    overflow: auto;
+    font-size: 11px;
+    line-height: 1.4;
+    border-radius: 4px;
+    background-color: var(--color-background-secondary);
+    user-select: text;
+}

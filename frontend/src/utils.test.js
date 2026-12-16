@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ConnectionStatus, isConnectionActive } from './const.js';
-import { handleConnectionsStateChange } from './utils.js';
+import { handleConnectionsStateChange, nextLocalAddress } from './utils.js';
 
 test('retained tunnels stay active through failure and recovery', () => {
     let state = {
@@ -51,4 +51,13 @@ test('a late poll cannot hide a newly connected tunnel', () => {
     state = { tunnel: connected };
     applyPoll([]);
     assert.equal(state.tunnel, connected);
+});
+
+test('each port 443 tunnel gets its own loopback address', () => {
+    const dev = { id: 'dev', local_address: '127.0.0.2' };
+    const prod = { id: 'prod' };
+    const tunnels = [dev, prod, { id: 'db', local_address: '127.0.0.3' }];
+    assert.equal(nextLocalAddress(tunnels, prod), '127.0.0.4');
+    assert.equal(nextLocalAddress(tunnels, dev), '127.0.0.2');
+    assert.equal(nextLocalAddress([], { id: 'new' }), '127.0.0.2');
 });

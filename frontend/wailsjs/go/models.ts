@@ -23,6 +23,9 @@ export namespace models {
 	    LocalPort: string;
 	    RemotePort: string;
 	    RemoteDestination: string;
+	    Use443: boolean;
+	    Hostname: string;
+	    LocalAddress: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ConnectPayload(source);
@@ -36,6 +39,9 @@ export namespace models {
 	        this.LocalPort = source["LocalPort"];
 	        this.RemotePort = source["RemotePort"];
 	        this.RemoteDestination = source["RemoteDestination"];
+	        this.Use443 = source["Use443"];
+	        this.Hostname = source["Hostname"];
+	        this.LocalAddress = source["LocalAddress"];
 	    }
 	}
 	export class ConnectResponse {
@@ -44,6 +50,8 @@ export namespace models {
 	    messages: string[];
 	    responseMessage: string;
 	    responseCode: number;
+	    notice?: string;
+	    setup_command?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ConnectResponse(source);
@@ -56,6 +64,8 @@ export namespace models {
 	        this.messages = source["messages"];
 	        this.responseMessage = source["responseMessage"];
 	        this.responseCode = source["responseCode"];
+	        this.notice = source["notice"];
+	        this.setup_command = source["setup_command"];
 	    }
 	}
 	export class ConnectionStateResponse {
@@ -120,6 +130,9 @@ export namespace models {
 	    local_port: string;
 	    remote_port: string;
 	    remote_destination: string;
+	    use_443?: boolean;
+	    hostname?: string;
+	    local_address?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Tunnel(source);
@@ -132,6 +145,9 @@ export namespace models {
 	        this.local_port = source["local_port"];
 	        this.remote_port = source["remote_port"];
 	        this.remote_destination = source["remote_destination"];
+	        this.use_443 = source["use_443"];
+	        this.hostname = source["hostname"];
+	        this.local_address = source["local_address"];
 	    }
 	}
 	export class SSHConfiguration {

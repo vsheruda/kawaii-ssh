@@ -11,10 +11,14 @@ import { IoDesktopSharp, IoSettingsSharp } from 'react-icons/io5';
 import { useNavigate } from 'react-router';
 import { connect, disconnect } from '../../operations.js';
 import { getValueOrSubstr } from '../../utils.js';
+import Dialog from '../Dialog/Dialog.jsx';
+import SetupDialog from '../SetupDialog/SetupDialog.jsx';
 
 function ConnectionCard({ tunnel, onChange }) {
     const navigate = useNavigate();
     const [isLoading, setIsLoading] = useState(false);
+    const [errorMessage, setErrorMessage] = useState(null);
+    const [setup, setSetup] = useState(null);
 
     const isEnabled = isConnectionActive(tunnel.connection);
 
@@ -28,7 +32,13 @@ function ConnectionCard({ tunnel, onChange }) {
 
         if (newEnabledState) {
             connect(tunnel)
-                .then(onChange)
+                .then((connectionState) => {
+                    onChange(connectionState);
+                    if (connectionState.setupCommand) {
+                        setSetup(connectionState);
+                    }
+                })
+                .catch(setErrorMessage)
                 .finally(() => setIsLoading(false));
         } else {
             disconnect(tunnel)
@@ -73,6 +83,17 @@ function ConnectionCard({ tunnel, onChange }) {
                     </span>
                 </div>
             </div>
+            <SetupDialog
+                notice={setup?.notice}
+                command={setup?.setupCommand}
+                onClose={() => setSetup(null)}
+            />
+            <Dialog
+                open={!!errorMessage}
+                title="Could not connect"
+                message={errorMessage}
+                onClose={() => setErrorMessage(null)}
+            />
         </div>
     );
 }

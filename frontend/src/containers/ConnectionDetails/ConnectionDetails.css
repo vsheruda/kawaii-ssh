@@ -86,3 +86,18 @@
 .status-circle.reconnecting {
     background-color: var(--color-accent);
 }
+
+.connection-settings div.input-row input#use-443 {
+    width: auto;
+    margin-right: 10px;
+}
+
+.connection-settings div.input-row input#hostname {
+    width: 50%;
+}
+
+.connection-settings div.input-row .local-address {
+    margin-left: 10px;
+    font-size: 12px;
+    line-height: 22px;
+}
