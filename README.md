@@ -21,29 +21,25 @@ KawaiiSSH avoids running ssh as root:
 - ssh runs as you on `127.0.0.1:44302` (44300 plus the last number of the address).
 - A pf rule sends `127.0.0.2:443` to that port, and `/etc/hosts` maps the hostname to `127.0.0.2`.
 
-The rule and the hosts line are set up once per tunnel, by you. When you connect and they
-are missing, KawaiiSSH shows the exact command to copy. Paste it into Terminal; it asks for
-your Mac password. It:
+When you connect and the redirect or the hosts line is missing, KawaiiSSH shows the
+command to copy, for example:
 
-- adds the tunnel's rule to `/etc/pf.anchors/com.kawaiissh`
-- adds `/Library/LaunchDaemons/com.kawaiissh.pf.plist`, which at every boot adds the
-  loopback addresses and loads the rules
-- adds `127.0.0.2 <hostname> # kawaii-ssh` to `/etc/hosts`, replacing an older KawaiiSSH line
+```shell
+sudo ifconfig lo0 alias 127.0.0.2 && \
+echo 'rdr pass on lo0 inet proto tcp from any to 127.0.0.2 port 443 -> 127.0.0.1 port 44302' | sudo pfctl -a com.apple/kawaiissh-2 -f - && \
+sudo pfctl -E && \
+echo '127.0.0.2 app.example.com' | sudo tee -a /etc/hosts
+```
 
-If you added a line for the hostname by hand, such as `127.0.0.1 app.example.com`, remove
-it: KawaiiSSH warns while it is there.
+Paste it into Terminal; it asks for your Mac password. The hosts line stays, but the
+address and the rule are lost on restart, so after a reboot KawaiiSSH shows the first
+three lines again. If you added a line for the hostname by hand, such as
+`127.0.0.1 app.example.com`, remove it: KawaiiSSH warns while it is there.
 
 Your SSH key and agent work as for any other tunnel, because ssh never runs with sudo.
 
-To undo the setup (repeat the `ifconfig` line for each address you used):
-
-```shell
-sudo launchctl bootout system/com.kawaiissh.pf
-sudo pfctl -a com.apple/kawaiissh -F all
-sudo ifconfig lo0 -alias 127.0.0.2
-sudo rm /Library/LaunchDaemons/com.kawaiissh.pf.plist /etc/pf.anchors/com.kawaiissh
-sudo sed -i '' '/# kawaii-ssh$/d' /etc/hosts
-```
+To undo it without a reboot, run `sudo pfctl -a com.apple/kawaiissh-2 -F all` and
+`sudo ifconfig lo0 -alias 127.0.0.2`, and remove the line from `/etc/hosts`.
 
 ## Live Development
 

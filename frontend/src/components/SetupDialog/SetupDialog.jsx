@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import Dialog from '../Dialog/Dialog.jsx';
 import { ClipboardSetText } from '../../../wailsjs/runtime/runtime.js';
 
-// Shows the one-time port 443 setup command for the user to run in Terminal.
+// Shows the port 443 setup command for the user to run in Terminal.
 // The app never runs it: it needs sudo.
 function SetupDialog({ notice, command, onClose }) {
     const [copied, setCopied] = useState(false);
@@ -19,7 +19,7 @@ function SetupDialog({ notice, command, onClose }) {
     return (
         <Dialog
             open={!!command}
-            title="One-time setup for port 443"
+            title="Set up port 443"
             message={notice}
             details={command}
             className="dialog-wide"

@@ -2,14 +2,13 @@ package main
 
 import (
 	"KawaiiSSH/lib/models"
+	"KawaiiSSH/lib/port443"
 	"KawaiiSSH/lib/utils"
 	"context"
 	"errors"
 	"fmt"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
-	"net"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -104,15 +103,10 @@ func (a *App) Connect(payload models.ConnectPayload) models.ConnectResponse {
 	}
 	hostname := strings.TrimSpace(payload.Hostname)
 	address := strings.TrimSpace(payload.LocalAddress)
-	portLabel := ""
 	var err error
 	if payload.Use443 {
-		// The frontend shows 443; the tunnel listens on this address's redirect target.
-		spec.LocalPort, err = utils.RedirectPort(address)
-		portLabel = "Port 443 on " + address
-		if err == nil && !utils.IsWebHostname(hostname) {
-			err = errors.New("Enter the hostname the browser uses, such as app.example.com.")
-		}
+		// The UI shows 443; ssh listens on the port pf redirects 443 on address to.
+		spec.LocalPort, err = port443.Port(hostname, address)
 	}
 	if err == nil {
 		err = spec.Validate()
@@ -121,19 +115,13 @@ func (a *App) Connect(payload models.ConnectPayload) models.ConnectResponse {
 		return models.ConnectResponse{Messages: []string{}, ResponseMessage: err.Error(), ResponseCode: 400}
 	}
 
-	sshPipe := utils.Ssh(
-		a.ctx,
-		spec.Username,
-		spec.Host,
-		spec.LocalPort,
-		spec.RemoteDestination,
-		spec.RemotePort,
-		spec.KeyPath,
-	)
-	sshPipe.PortLabel = portLabel
+	sshPipe := utils.Ssh(a.ctx, spec.Username, spec.Host, spec.LocalPort, spec.RemoteDestination, spec.RemotePort, spec.KeyPath)
+	if payload.Use443 {
+		sshPipe.PortLabel = "Port 443 on " + address
+	}
 	response := a.connect(sshPipe)
 	if payload.Use443 && response.IsConnected {
-		addSetupNotice(&response, hostname, address)
+		response.Notice, response.SetupCommand = port443.Check(hostname, address)
 	}
 	runtime.LogInfof(
 		a.ctx,
@@ -142,41 +130,6 @@ func (a *App) Connect(payload models.ConnectPayload) models.ConnectResponse {
 		response.ResponseMessage,
 	)
 	return response
-}
-
-// redirectWorks reports whether address:443 reaches a listener. A variable so tests can replace it.
-var redirectWorks = func(address string) bool {
-	conn, err := net.DialTimeout("tcp", net.JoinHostPort(address, "443"), time.Second)
-	if err != nil {
-		return false
-	}
-	conn.Close()
-	return true
-}
-
-// addSetupNotice adds the one-time setup command when address:443 doesn't reach the
-// tunnel yet, or when the hosts file doesn't send hostname to address.
-func addSetupNotice(response *models.ConnectResponse, hostname, address string) {
-	var problems []string
-	if !redirectWorks(address) {
-		problems = append(problems, fmt.Sprintf("Port 443 on %s is not redirected to this tunnel yet.", address))
-	}
-	if addresses := utils.HostAddresses(hostname); len(addresses) == 0 {
-		problems = append(problems, fmt.Sprintf("%s is not in /etc/hosts yet.", hostname))
-	} else if len(addresses) > 1 || addresses[0] != address {
-		problems = append(problems, fmt.Sprintf("/etc/hosts maps %s to %s; it must be only %s. "+
-			"Remove other lines for it, such as one you added by hand.", hostname, strings.Join(addresses, ", "), address))
-	}
-	if len(problems) == 0 {
-		return
-	}
-	command, err := utils.SetupCommand(hostname, address)
-	if err != nil {
-		return
-	}
-	response.Notice = strings.Join(problems, " ") +
-		" The tunnel is up. Run this command once in Terminal; it asks for your Mac password."
-	response.SetupCommand = command
 }
 
 func (a *App) connect(sshPipe *utils.SSHPipeResult) models.ConnectResponse {
@@ -199,11 +152,7 @@ func (a *App) connect(sshPipe *utils.SSHPipeResult) models.ConnectResponse {
 		sshPipe.PipeResult.Run()
 		if err := sshPipe.WaitForConnection(a.ctx); err != nil {
 			sshPipe.PipeResult.Stop()
-			reason := utils.ExplainSSHFailure(sshPipe.PipeResult.GetMessages(), sshPipe.Username, sshPipe.Host, sshPipe.Label())
-			if reason == "" {
-				reason = err.Error()
-			}
-			sshPipe.PipeResult.Fail(err, reason)
+			sshPipe.PipeResult.Fail(err, sshPipe.FailureReason(err))
 			delete(a.sshPipes, hash)
 		}
 	} else {
@@ -274,7 +223,7 @@ func (a *App) GetSystemHealth() models.SystemHealthResponse {
 
 	openTunnels := make([]models.OpenTunnel, 0)
 	for _, it := range lines {
-		if tunnel, ok := parseOpenTunnel(it); ok {
+		if tunnel, ok := utils.ParseOpenTunnel(it); ok {
 			openTunnels = append(openTunnels, tunnel)
 		}
 	}
@@ -283,26 +232,6 @@ func (a *App) GetSystemHealth() models.SystemHealthResponse {
 		ResponseCode: 200,
 		OpenTunnels:  openTunnels,
 	}
-}
-
-var (
-	// The current launcher: options first, then "--" and user@host.
-	tunnelPattern = regexp.MustCompile(`^\S+\s+(\d+) .+ ssh -L (\d+):([^:\s]+):(\d+) -i (.+) -v -o IdentitiesOnly=yes .* -- ([a-zA-Z0-9._-]+)@(\S+) `)
-	// Tunnels started by versions before 0.10, which may still be running.
-	legacyTunnelPattern = regexp.MustCompile(`[^\s]+\s+(\d+) .+ ssh ([a-zA-Z0-9._-]+)@(.+) -L (\d+):([^:]+):(\d+) -i (.+) -v -o IdentitiesOnly=yes`)
-)
-
-// parseOpenTunnel reads one line of `ps aux` output.
-func parseOpenTunnel(line string) (models.OpenTunnel, bool) {
-	if m := tunnelPattern.FindStringSubmatch(line); m != nil {
-		return models.OpenTunnel{PID: m[1], LocalPort: m[2], RemoteDestination: m[3], RemotePort: m[4],
-			Username: m[6], Host: m[7]}, true
-	}
-	if m := legacyTunnelPattern.FindStringSubmatch(line); m != nil {
-		return models.OpenTunnel{PID: m[1], Username: m[2], Host: m[3], LocalPort: m[4],
-			RemoteDestination: m[5], RemotePort: m[6]}, true
-	}
-	return models.OpenTunnel{}, false
 }
 
 func (a *App) TerminateProcesses(pids []string) error {

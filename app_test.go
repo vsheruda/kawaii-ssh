@@ -1,12 +1,9 @@
 package main
 
 import (
-	"KawaiiSSH/lib/models"
 	"KawaiiSSH/lib/utils"
 	"context"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -169,59 +166,5 @@ func TestDevAndProdRunTogether(t *testing.T) {
 	}
 	if len(a.GetConnections()) != 2 {
 		t.Fatal("both tunnels must stay connected")
-	}
-}
-
-func TestSetupNoticeWhenRedirectOrHostsAreMissing(t *testing.T) {
-	works := true
-	original := redirectWorks
-	redirectWorks = func(string) bool { return works }
-	t.Cleanup(func() { redirectWorks = original })
-	utils.HostsFile = filepath.Join(t.TempDir(), "hosts")
-	t.Cleanup(func() { utils.HostsFile = "/etc/hosts" })
-	hosts := "127.0.0.2 dev.example.com # kawaii-ssh\n127.0.0.1 prod.example.com\n"
-	if err := os.WriteFile(utils.HostsFile, []byte(hosts), 0600); err != nil {
-		t.Fatal(err)
-	}
-
-	var response models.ConnectResponse
-	addSetupNotice(&response, "dev.example.com", "127.0.0.2")
-	if response.SetupCommand != "" {
-		t.Fatalf("working setup produced a notice: %+v", response)
-	}
-	addSetupNotice(&response, "prod.example.com", "127.0.0.3")
-	if !strings.Contains(response.Notice, "maps prod.example.com to 127.0.0.1; it must be only 127.0.0.3") ||
-		!strings.Contains(response.SetupCommand, "to 127.0.0.3 port 443") {
-		t.Fatalf("hand-made hosts line was not reported: %+v", response)
-	}
-	response = models.ConnectResponse{}
-	addSetupNotice(&response, "new.example.com", "127.0.0.4")
-	if !strings.Contains(response.Notice, "new.example.com is not in /etc/hosts") {
-		t.Fatalf("missing hosts line was not reported: %+v", response)
-	}
-
-	works = false
-	response = models.ConnectResponse{}
-	addSetupNotice(&response, "dev.example.com", "127.0.0.2")
-	if !strings.Contains(response.Notice, "Port 443 on 127.0.0.2 is not redirected") || !strings.HasPrefix(response.SetupCommand, "sudo ") {
-		t.Fatalf("missing redirect was not reported: %+v", response)
-	}
-}
-
-func TestParseOpenTunnel(t *testing.T) {
-	current := "jane 4242 0.0 0.1 1 2 ?? S 10:00 0:00.01 ssh -L 44300:alb.internal:443 -i /Users/jane/.ssh/my key -v " +
-		"-o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o BatchMode=yes -- jane.doe@10.0.0.5 echo kawaiissh-ready-1; sleep 1800"
-	legacy := "jane 4243 0.0 0.1 1 2 ?? S 10:00 0:00.01 ssh jane.doe@10.0.0.6 -L 5432:db.internal:5432 -i /k -v -o IdentitiesOnly=yes"
-	for line, want := range map[string]models.OpenTunnel{
-		current: {PID: "4242", Username: "jane.doe", Host: "10.0.0.5", LocalPort: "44300", RemoteDestination: "alb.internal", RemotePort: "443"},
-		legacy:  {PID: "4243", Username: "jane.doe", Host: "10.0.0.6", LocalPort: "5432", RemoteDestination: "db.internal", RemotePort: "5432"},
-	} {
-		got, ok := parseOpenTunnel(line)
-		if !ok || got != want {
-			t.Errorf("parseOpenTunnel(%q) = %+v, %v; want %+v", line, got, ok, want)
-		}
-	}
-	if _, ok := parseOpenTunnel("jane 1 0.0 0.0 1 2 ?? S 10:00 0:00 grep ssh"); ok {
-		t.Error("an unrelated process was parsed as a tunnel")
 	}
 }

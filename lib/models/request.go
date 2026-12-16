@@ -7,7 +7,7 @@ type ConnectPayload struct {
 	LocalPort         string
 	RemotePort        string
 	RemoteDestination string
-	// Use443 serves the tunnel on local port 443 through the one-time pf redirect.
+	// Use443 serves the tunnel on local port 443 through a pf redirect.
 	Use443 bool
 	// Hostname is the name the browser uses, checked against /etc/hosts.
 	Hostname string
@@ -21,7 +21,7 @@ type ConnectResponse struct {
 	Messages        []string `json:"messages"`
 	ResponseMessage string   `json:"responseMessage"`
 	ResponseCode    int16    `json:"responseCode"`
-	// Notice and SetupCommand are set when port 443 needs its one-time setup.
+	// Notice and SetupCommand are set when port 443 needs setting up.
 	Notice       string `json:"notice,omitempty"`
 	SetupCommand string `json:"setup_command,omitempty"`
 }
