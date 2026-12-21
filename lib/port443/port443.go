@@ -1,7 +1,7 @@
 // Package port443 serves a tunnel on port 443 of its own loopback address without root.
 //
 // A tunnel on 127.0.0.N listens as the user on 127.0.0.1:44300+N. A pf rule, which the
-// user adds with sudo (again after a reboot), sends 127.0.0.N:443 there, and /etc/hosts maps the browser's
+// startup job restores at boot, sends 127.0.0.N:443 there, and /etc/hosts maps the browser's
 // hostname to 127.0.0.N. Each tunnel has its own address, so DEV and PROD run together.
 package port443
 
@@ -60,11 +60,7 @@ func Check(hostname, address string) (notice, command string) {
 	var problems, lines []string
 	if !reachable(address) {
 		problems = append(problems, fmt.Sprintf("Port 443 on %s is not redirected to this tunnel yet.", address))
-		lines = append(lines,
-			"sudo ifconfig lo0 alias "+address,
-			fmt.Sprintf("echo 'rdr pass on lo0 inet proto tcp from any to %s port 443 -> 127.0.0.1 port %s' | sudo pfctl -a com.apple/kawaiissh-%d -f -", address, port, n),
-			"sudo pfctl -E",
-		)
+		lines = append(lines, redirectCommand(address, port, n))
 	}
 	switch addresses := hostAddresses(hostname); {
 	case len(addresses) == 0:
@@ -82,6 +78,11 @@ func Check(hostname, address string) (notice, command string) {
 		command = strings.Join(lines, " && \\\n")
 	}
 	return notice, command
+}
+
+func redirectCommand(address, port string, n int) string {
+	label := fmt.Sprintf("com.kawaiissh.port443.%d", n)
+	return fmt.Sprintf(redirectCommandTemplate, label, address, port, n)
 }
 
 func lastOctet(address string) (int, error) {
@@ -118,3 +119,20 @@ func hostAddresses(hostname string) []string {
 	}
 	return addresses
 }
+
+const redirectCommandTemplate = `echo '<plist version="1.0">
+<dict>
+  <key>Label</key><string>%[1]s</string>
+  <key>RunAtLoad</key><true/>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-ec</string>
+    <string>/sbin/ifconfig lo0 alias %[2]s
+echo "rdr pass on lo0 inet proto tcp from any to %[2]s port 443 -> 127.0.0.1 port %[3]s" | /sbin/pfctl -a com.apple/kawaiissh-%[4]d -f -
+/sbin/pfctl -E</string>
+  </array>
+</dict>
+</plist>' | sudo tee /Library/LaunchDaemons/%[1]s.plist >/dev/null && \
+(sudo launchctl bootout system/%[1]s 2>/dev/null || true) && \
+sudo launchctl bootstrap system /Library/LaunchDaemons/%[1]s.plist`

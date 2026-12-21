@@ -48,7 +48,9 @@ func TestCheck(t *testing.T) {
 	works = false
 	notice, command = Check("dev.example.com", "127.0.0.2")
 	if !strings.Contains(notice, "not redirected") ||
-		!strings.Contains(command, "to 127.0.0.2 port 443 -> 127.0.0.1 port 44302' | sudo pfctl -a com.apple/kawaiissh-2 -f -") ||
+		!strings.Contains(command, "to 127.0.0.2 port 443 -> 127.0.0.1 port 44302\" | /sbin/pfctl -a com.apple/kawaiissh-2 -f -") ||
+		!strings.Contains(command, "<key>RunAtLoad</key><true/>") ||
+		!strings.Contains(command, "launchctl bootstrap system /Library/LaunchDaemons/com.kawaiissh.port443.2.plist") ||
 		strings.Contains(command, "/etc/hosts") {
 		t.Errorf("missing redirect: %q %q", notice, command)
 	}
