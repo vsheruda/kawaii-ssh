@@ -82,22 +82,7 @@ func Check(hostname, address string) (notice, command string) {
 
 func redirectCommand(address, port string, n int) string {
 	label := fmt.Sprintf("com.kawaiissh.port443.%d", n)
-	return fmt.Sprintf(`echo '<plist version="1.0">
-<dict>
-  <key>Label</key><string>%[1]s</string>
-  <key>RunAtLoad</key><true/>
-  <key>ProgramArguments</key>
-  <array>
-    <string>/bin/sh</string>
-    <string>-ec</string>
-    <string>/sbin/ifconfig lo0 alias %[2]s
-echo "rdr pass on lo0 inet proto tcp from any to %[2]s port 443 -> 127.0.0.1 port %[3]s" | /sbin/pfctl -a com.apple/kawaiissh-%[4]d -f -
-/sbin/pfctl -E</string>
-  </array>
-</dict>
-</plist>' | sudo tee /Library/LaunchDaemons/%[1]s.plist >/dev/null && \
-(sudo launchctl bootout system/%[1]s 2>/dev/null || true) && \
-sudo launchctl bootstrap system /Library/LaunchDaemons/%[1]s.plist`, label, address, port, n)
+	return fmt.Sprintf(redirectCommandTemplate, label, address, port, n)
 }
 
 func lastOctet(address string) (int, error) {
@@ -134,3 +119,20 @@ func hostAddresses(hostname string) []string {
 	}
 	return addresses
 }
+
+const redirectCommandTemplate = `echo '<plist version="1.0">
+<dict>
+  <key>Label</key><string>%[1]s</string>
+  <key>RunAtLoad</key><true/>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-ec</string>
+    <string>/sbin/ifconfig lo0 alias %[2]s
+echo "rdr pass on lo0 inet proto tcp from any to %[2]s port 443 -> 127.0.0.1 port %[3]s" | /sbin/pfctl -a com.apple/kawaiissh-%[4]d -f -
+/sbin/pfctl -E</string>
+  </array>
+</dict>
+</plist>' | sudo tee /Library/LaunchDaemons/%[1]s.plist >/dev/null && \
+(sudo launchctl bootout system/%[1]s 2>/dev/null || true) && \
+sudo launchctl bootstrap system /Library/LaunchDaemons/%[1]s.plist`
